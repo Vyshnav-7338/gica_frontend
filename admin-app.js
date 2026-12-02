@@ -214,7 +214,7 @@ function renderEvents(events) {
     button.addEventListener("click", async () => {
       const row = button.closest("[data-event-slug]");
       try {
-        await api(`/api/events/${encodeURIComponent(row.dataset.eventSlug)}`, {
+        await api(`/api/admin/events/${encodeURIComponent(row.dataset.eventSlug)}`, {
           method: "PATCH",
           body: { active: row.querySelector("input").checked },
         });
@@ -231,7 +231,7 @@ function renderEvents(events) {
       const form = event.currentTarget;
       const status = form.querySelector(".form-status");
       try {
-        await api("/api/events", {
+        await api("/api/admin/events", {
           method: "POST",
           body: Object.fromEntries(new FormData(form)),
         });
@@ -252,7 +252,7 @@ function renderOpportunities(opportunities) {
     button.addEventListener("click", async () => {
       const row = button.closest("[data-id]");
       try {
-        await api(`/api/opportunities/${row.dataset.id}`, {
+        await api(`/api/admin/opportunities/${row.dataset.id}`, {
           method: "PATCH",
           body: { active: row.querySelector("input").checked },
         });
@@ -269,7 +269,7 @@ function renderOpportunities(opportunities) {
       event.preventDefault();
       const form = event.currentTarget;
       try {
-        await api("/api/opportunities", {
+        await api("/api/admin/opportunities", {
           method: "POST",
           body: Object.fromEntries(new FormData(form)),
         });

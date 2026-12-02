@@ -236,29 +236,17 @@
      SAVE LOCAL
   ========================================================= */
 
+  let pendingSave = Promise.resolve();
   function save() {
-    try {
-      localStorage.setItem(
-        STORAGE,
-        JSON.stringify(state)
-      );
-
-      renderLiveSummary();
-
-      return Promise.resolve(state);
-    } catch (error) {
-      console.error(
-        "Local save error:",
-        error
-      );
-
-      toast(
-        "Unable to save data.",
-        true
-      );
-
-      return Promise.reject(error);
-    }
+    if (!session?.token) return Promise.reject(new Error('Please sign in to save changes.'));
+    // Queue writes so quick edits cannot overwrite newer state.
+    const snapshot = JSON.parse(JSON.stringify(state));
+    pendingSave = pendingSave.catch(() => {}).then(() => GicaApi.request('/api/workspace/me', {
+      method: 'PUT', token: session.token, body: snapshot,
+    }));
+    renderLiveSummary();
+    pendingSave.catch(error => toast(error.message || 'Unable to save changes.', true));
+    return pendingSave;
   }
 
   /* =========================================================
@@ -2842,7 +2830,7 @@
           renderNetworkFeed();
 
           toast(
-            "Post saved locally"
+            "Post saved"
           );
         };
     }
@@ -2928,7 +2916,20 @@
      START
   ========================================================= */
 
-  function start() {
+  async function start() {
+    if (!session?.token) { window.location.href = 'login.html'; return; }
+    try {
+      const result = await GicaApi.request('/api/workspace/me', {token:session.token});
+      const remote = result.workspace || {};
+      state = {...defaults, ...remote,
+        profile: {...defaults.profile, ...(remote.profile || {})},
+        settings: {...defaults.settings, ...(remote.settings || {})},
+        network: {...defaults.network, ...(remote.network || {})},
+      };
+    } catch (error) {
+      document.body.textContent = 'Unable to load your workspace: ' + error.message;
+      return;
+    }
     applyIdentity();
 
     renderProfile();
@@ -2960,7 +2961,7 @@
     );
 
     console.log(
-      "GICA display-only mode loaded."
+      "GICA API workspace loaded."
     );
 
     console.log(
