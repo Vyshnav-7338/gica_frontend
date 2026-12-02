@@ -89,6 +89,231 @@
     eventRegistrations: [],
   };
 
+  // ==========================================
+// EVENTS API
+// ==========================================
+
+const EVENTS_API = "http://localhost:7010/api/events";
+
+const eventModal = document.getElementById("event-modal");
+const createEventForm = document.getElementById("create-event-form");
+
+const addEventBtn = document.getElementById("add-new-event-btn");
+const closeEventBtn = document.getElementById("close-event-modal");
+const cancelEventBtn = document.getElementById("cancel-event-btn");
+
+const submitEventBtn = document.getElementById("submit-event-btn");
+const eventMessage = document.getElementById("event-form-message");
+
+
+// OPEN MODAL
+addEventBtn?.addEventListener("click", () => {
+    eventModal.classList.add("active");
+});
+
+
+// CLOSE MODAL
+function closeEventModal() {
+    eventModal.classList.remove("active");
+}
+
+closeEventBtn?.addEventListener("click", closeEventModal);
+cancelEventBtn?.addEventListener("click", closeEventModal);
+
+
+// ==========================================
+// SUBMIT NEW EVENT
+// ==========================================
+
+createEventForm?.addEventListener("submit", async function (e) {
+
+    e.preventDefault();
+
+    const formData = new FormData(createEventForm);
+
+    const eventData = Object.fromEntries(formData.entries());
+
+    submitEventBtn.disabled = true;
+    submitEventBtn.textContent = "Saving...";
+
+    eventMessage.textContent = "";
+
+    try {
+
+        const response = await fetch(`${EVENTS_API}/create`, {
+
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify(eventData)
+
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.message || "Unable to create event");
+        }
+
+        alert("Event created successfully!");
+
+        createEventForm.reset();
+
+        closeEventModal();
+
+        // Reload events from MongoDB
+        await loadEvents();
+
+    } catch (error) {
+
+        console.error("Event creation error:", error);
+
+        eventMessage.textContent = error.message;
+        eventMessage.style.color = "red";
+
+    } finally {
+
+        submitEventBtn.disabled = false;
+        submitEventBtn.textContent = "Submit Event";
+
+    }
+
+});
+
+
+
+
+
+// ==========================================
+// LOAD EVENTS FROM DATABASE
+// ==========================================
+
+async function loadEvents() {
+
+    const grid = document.getElementById("dynamic-events-grid");
+
+    if (!grid) return;
+
+    try {
+
+        const response = await fetch(EVENTS_API);
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.message || "Failed to load events");
+        }
+
+        const events = Array.isArray(result)
+            ? result
+            : result.events || result.data || [];
+
+        renderDynamicEvents(events);
+
+    } catch (error) {
+
+        console.error("Events loading error:", error);
+
+        grid.innerHTML = `
+            <p>Unable to load events. Please try again.</p>
+        `;
+
+    }
+
+}
+
+
+// ==========================================
+// RENDER DATABASE EVENTS
+// ==========================================
+
+function renderDynamicEvents(events) {
+
+    const grid = document.getElementById("dynamic-events-grid");
+
+    if (!grid) return;
+
+    if (!events.length) {
+
+        grid.innerHTML = `
+            <div class="registered-empty">
+                <h3>No events available</h3>
+                <p>New events will appear here.</p>
+            </div>
+        `;
+
+        return;
+    }
+
+    grid.innerHTML = events.map(event => {
+
+        const date = new Date(event.date);
+
+        const day = date.getDate();
+
+        const month = date.toLocaleString("en-US", {
+            month: "short"
+        }).toUpperCase();
+
+        const year = date.getFullYear();
+
+        const escapeHtml = value =>
+            String(value ?? "").replace(/[&<>"']/g, char => ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#39;"
+            })[char]);
+
+        const eventId = event._id || event.id;
+
+        return `
+            <article data-event-id="${escapeHtml(eventId)}">
+
+                <div class="panel-event-date red">
+                    <strong>${day}</strong>
+                    <span>${month}<br>${year}</span>
+                </div>
+
+                <div class="panel-event-copy">
+
+                    <span>${escapeHtml(event.category)}</span>
+
+                    <h3>${escapeHtml(event.title)}</h3>
+
+                    <p>
+                        ${escapeHtml(event.location)}
+                        · ${escapeHtml(event.startTime)}
+                        – ${escapeHtml(event.endTime)}
+                        ${escapeHtml(event.timezone || "IST")}
+                    </p>
+
+                    <div>
+                        <a href="event-details.html?event=${encodeURIComponent(eventId)}">
+                            View event
+                        </a>
+
+                        <button
+                            class="panel-primary event-quick-register"
+                            data-event-id="${escapeHtml(eventId)}"
+                        >
+                            Register now
+                        </button>
+                    </div>
+
+                </div>
+
+            </article>
+        `;
+
+    }).join("");
+
+}
+
   /* =========================================================
      LOAD LOCAL DATA
   ========================================================= */
@@ -1139,480 +1364,507 @@
         renderProfile();
       };
   }
+  
+/* =========================================================
+   PORTFOLIO API
+========================================================= */
 
-  /* =========================================================
-     PORTFOLIO
-  ========================================================= */
+const PORTFOLIO_API = "http://192.168.31.42:7010/api/portfolio";
 
-  function renderPortfolio() {
-    const root =
-      $(".portfolio-manager");
+function getPortfolioId(item) {
+  return String(item._id || item.id);
+}
 
-    if (!root) {
-      return;
+/* =========================================================
+   LOAD PORTFOLIO FROM MONGODB
+========================================================= */
+
+async function loadPortfolio() {
+  const root = $(".portfolio-manager");
+
+  if (root) {
+    root.innerHTML = "<p>Loading portfolio items...</p>";
+  }
+
+  try {
+    const response = await fetch(PORTFOLIO_API);
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Failed to load portfolio");
     }
 
-    if (
-      !state.portfolio.length
-    ) {
+    state.portfolio = (result.data || []).map((item) => ({
+      ...item,
+      id: String(item._id),
+      meta: item.description,
+      status: (item.visibility || "private").toUpperCase(),
+      tone: "red"
+    }));
+
+    renderPortfolio();
+  } catch (error) {
+    console.error("Portfolio loading error:", error);
+
+    if (root) {
       root.innerHTML = `
         <div class="network-empty">
-          <h3>
-            No portfolio items
-          </h3>
-          <p>
-            Add your first portfolio item.
-          </p>
+          <h3>Unable to load portfolio</h3>
+          <p>${esc(error.message)}</p>
         </div>
       `;
-
-      return;
     }
 
-    root.innerHTML =
-      state.portfolio
-        .map(
-          (item, index) => `
-            <article
-              data-id="${item.id}"
-            >
+    toast("Failed to load portfolio");
+  }
+}
 
-              <div
-                class="work-thumb ${esc(
-                  item.tone ||
-                    "red"
-                )}"
-              >
-                ${String(
-                  index + 1
-                ).padStart(
-                  2,
-                  "0"
-                )}
-              </div>
+/* =========================================================
+   PORTFOLIO
+========================================================= */
 
-              <div>
-                <b>
-                  ${esc(
-                    item.title
-                  )}
-                </b>
+function renderPortfolio() {
+  const root = $(".portfolio-manager");
 
-                <small>
-                  ${esc(
-                    item.meta
-                  )}
-                </small>
-              </div>
-
-              <span
-                class="status"
-              >
-                ${esc(
-                  item.status
-                )}
-              </span>
-
-              <div
-                class="item-actions"
-              >
-                <button
-                  class="item-edit"
-                >
-                  Edit
-                </button>
-
-                <button
-                  class="item-delete"
-                >
-                  Delete
-                </button>
-              </div>
-
-            </article>
-          `
-        )
-        .join("");
-
-    $$(
-      ".item-edit",
-      root
-    ).forEach(
-      (button) => {
-        button.onclick =
-          () => {
-            const id =
-              Number(
-                button.closest(
-                  "article"
-                ).dataset.id
-              );
-
-            editPortfolio(
-              id
-            );
-          };
-      }
-    );
-
-    $$(
-      ".item-delete",
-      root
-    ).forEach(
-      (button) => {
-        button.onclick =
-          () => {
-            const id =
-              Number(
-                button.closest(
-                  "article"
-                ).dataset.id
-              );
-
-            if (
-              !confirm(
-                "Delete this portfolio item?"
-              )
-            ) {
-              return;
-            }
-
-            state.portfolio =
-              state.portfolio.filter(
-                (item) =>
-                  item.id !== id
-              );
-
-            save();
-
-            renderPortfolio();
-
-            toast(
-              "Portfolio item deleted"
-            );
-          };
-      }
-    );
+  if (!root) {
+    return;
   }
 
-  function editPortfolio(
-    id
-  ) {
-    const item =
-      state.portfolio.find(
-        (value) =>
-          value.id === id
-      );
+  if (!state.portfolio.length) {
+    root.innerHTML = `
+      <div class="network-empty">
+        <h3>No portfolio items</h3>
+        <p>Add your first portfolio item.</p>
+      </div>
+    `;
+    return;
+  }
 
-    modal(
-      item
-        ? "Edit portfolio item"
-        : "Add portfolio item",
+  root.innerHTML = state.portfolio.map((item, index) => `
+    <article data-id="${esc(getPortfolioId(item))}">
+      <div class="work-thumb ${esc(item.tone || "red")}">
+        ${String(index + 1).padStart(2, "0")}
+      </div>
 
-      [
-        {
-          label: "Title",
-          name: "title",
-          value:
-            item?.title,
-        },
+      <div>
+        <b>${esc(item.title)}</b>
+        <small>${esc(item.meta || item.description || "")}</small>
+      </div>
 
-        {
-          label:
-            "Description / platform",
-          name: "meta",
-          value:
-            item?.meta,
-        },
+      <span class="status">
+        ${esc(item.status || "PRIVATE")}
+      </span>
 
-        {
-          label:
-            "Visibility",
-          name: "status",
-          type: "select",
-          value:
-            item?.status ||
-            "PUBLIC",
-          options: [
-            "PUBLIC",
-            "DRAFT",
-            "HIDDEN",
-          ],
-        },
-      ],
+      <div class="item-actions">
+        <button type="button" class="item-edit">Edit</button>
+        <button type="button" class="item-delete">Delete</button>
+      </div>
+    </article>
+  `).join("");
 
-      (data) => {
-        if (item) {
-          Object.assign(
-            item,
-            data
-          );
-        } else {
-          state.portfolio.unshift(
-            {
-              id: Date.now(),
-              tone: "red",
-              ...data,
-            }
-          );
+  $$(".item-edit", root).forEach((button) => {
+    button.onclick = () => {
+      const id = button.closest("article").dataset.id;
+      editPortfolio(id);
+    };
+  });
+
+  $$(".item-delete", root).forEach((button) => {
+    button.onclick = async () => {
+      const id = button.closest("article").dataset.id;
+
+      if (!confirm("Delete this portfolio item?")) {
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${PORTFOLIO_API}/${encodeURIComponent(id)}`,
+          { method: "DELETE" }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "Failed to delete item");
         }
 
-        save();
+        state.portfolio = state.portfolio.filter(
+          (item) => getPortfolioId(item) !== id
+        );
 
+        // Refresh frontend state and UI
+        save();
         renderPortfolio();
 
-        toast(
-          "Portfolio saved"
-        );
+        toast("Portfolio item deleted");
+      } catch (error) {
+        console.error("Portfolio delete error:", error);
+        toast(error.message || "Failed to delete portfolio item");
       }
-    );
+    };
+  });
+}
+
+/* =========================================================
+   ADD / EDIT PORTFOLIO
+========================================================= */
+
+function editPortfolio(id) {
+  const item = id
+    ? state.portfolio.find(
+        (value) => getPortfolioId(value) === String(id)
+      )
+    : null;
+
+  if (id && !item) {
+    toast("Portfolio item not found");
+    return;
   }
+
+  modal(
+    item ? "Edit portfolio item" : "Add portfolio item",
+    [
+      {
+        label: "Title",
+        name: "title",
+        value: item?.title || ""
+      },
+      {
+        label: "Description / platform",
+        name: "meta",
+        value: item?.description || item?.meta || ""
+      },
+      {
+        label: "Visibility",
+        name: "status",
+        type: "select",
+        value: item?.visibility || "private",
+        options: ["public", "private"]
+      }
+    ],
+    async (data) => {
+      const title = (data.title || "").trim();
+      const description = (data.meta || "").trim();
+      const visibility = (data.status || "private").toLowerCase();
+
+      if (!title || !description) {
+        toast("Title and description are required");
+        return;
+      }
+
+      try {
+        const url = item
+          ? `${PORTFOLIO_API}/${encodeURIComponent(getPortfolioId(item))}`
+          : `${PORTFOLIO_API}/create`;
+
+        const response = await fetch(url, {
+          method: item ? "PUT" : "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            title,
+            description,
+            visibility
+          })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "Failed to save portfolio");
+        }
+
+        // Reload the actual database data
+        await loadPortfolio();
+
+        toast(item ? "Portfolio updated" : "Portfolio created");
+      } catch (error) {
+        console.error("Portfolio save error:", error);
+        toast(error.message || "Failed to save portfolio");
+      }
+    }
+  );
+}
+
 
   /* =========================================================
      SERVICES
   ========================================================= */
 
-  function renderServices() {
-    const root =
-      $(".service-manager");
+// ========================================
+// SERVICES API
+// ========================================
 
-    if (!root) {
-      return;
+const SERVICES_API = "http://localhost:7010/api/services";
+
+// Load services from MongoDB
+async function loadServices() {
+  try {
+    const response = await fetch(SERVICES_API);
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Failed to load services");
     }
 
-    if (
-      !state.services.length
-    ) {
-      root.innerHTML =
-        "<p>No services added yet.</p>";
+    // Convert MongoDB data into your existing frontend format
+    state.services = result.data.map((item) => ({
+      id: String(item._id),
+      title: item.serviceName,
+      channel: item.channel,
+      description: item.description,
+      price: item.startingPrice,
+      delivery: item.deliveryTime,
+      availability: item.availability || "Available"
+    }));
 
-      return;
-    }
+    renderServices();
 
-    root.innerHTML =
-      state.services
-        .map(
-          (item) => `
-            <article
-              data-id="${item.id}"
-            >
+  } catch (error) {
+    console.error("Services loading error:", error);
+    toast("Failed to load services");
+  }
+}
 
-              <span>
-                ${esc(
-                  item.channel
-                )}
-              </span>
 
-              <h3>
-                ${esc(
-                  item.title
-                )}
-              </h3>
+// ========================================
+// RENDER SERVICES
+// ========================================
 
-              <p>
-                ${esc(
-                  item.description
-                )}
-              </p>
+function renderServices() {
+  const root = $(".service-manager");
 
-              <div>
-                <b>
-                  ${esc(
-                    item.price
-                  )}
-                </b>
-
-                <small>
-                  ${esc(
-                    item.delivery
-                  )}
-                </small>
-              </div>
-
-              <i>
-                ${esc(
-                  item.availability
-                )}
-              </i>
-
-              <div
-                class="service-actions"
-              >
-                <button
-                  class="service-edit"
-                >
-                  Edit
-                </button>
-
-                <button
-                  class="service-delete"
-                >
-                  Delete
-                </button>
-              </div>
-
-            </article>
-          `
-        )
-        .join("");
-
-    $$(
-      ".service-edit",
-      root
-    ).forEach(
-      (button) => {
-        button.onclick =
-          () => {
-            editService(
-              Number(
-                button.closest(
-                  "article"
-                ).dataset.id
-              )
-            );
-          };
-      }
-    );
-
-    $$(
-      ".service-delete",
-      root
-    ).forEach(
-      (button) => {
-        button.onclick =
-          () => {
-            const id =
-              Number(
-                button.closest(
-                  "article"
-                ).dataset.id
-              );
-
-            if (
-              !confirm(
-                "Delete this service?"
-              )
-            ) {
-              return;
-            }
-
-            state.services =
-              state.services.filter(
-                (item) =>
-                  item.id !== id
-              );
-
-            save();
-
-            renderServices();
-
-            toast(
-              "Service deleted"
-            );
-          };
-      }
-    );
+  if (!root) {
+    return;
   }
 
-  function editService(
-    id
-  ) {
-    const item =
-      state.services.find(
-        (value) =>
-          value.id === id
-      );
+  if (!state.services.length) {
+    root.innerHTML = "<p>No services added yet.</p>";
+    return;
+  }
 
-    modal(
-      item
-        ? "Edit creator service"
-        : "Add creator service",
+  root.innerHTML = state.services.map((item) => `
+    <article data-id="${esc(String(item.id))}">
 
-      [
-        {
-          label:
-            "Service name",
-          name: "title",
-          value:
-            item?.title,
-        },
+      <span>
+        ${esc(item.channel)}
+      </span>
 
-        {
-          label: "Channel",
-          name: "channel",
-          value:
-            item?.channel,
-        },
+      <h3>
+        ${esc(item.title)}
+      </h3>
 
-        {
-          label:
-            "Description",
-          name:
-            "description",
-          type: "textarea",
-          value:
-            item?.description,
-        },
+      <p>
+        ${esc(item.description)}
+      </p>
 
-        {
-          label:
-            "Starting price",
-          name: "price",
-          value:
-            item?.price,
-        },
+      <div>
+        <b>
+          ${esc(String(item.price))}
+        </b>
 
-        {
-          label:
-            "Delivery time",
-          name:
-            "delivery",
-          value:
-            item?.delivery,
-        },
+        <small>
+          ${esc(item.delivery)}
+        </small>
+      </div>
 
-        {
-          label:
-            "Availability",
-          name:
-            "availability",
-          type: "select",
-          value:
-            item?.availability ||
-            "Available",
-          options: [
-            "Available",
-            "Limited",
-            "Unavailable",
-          ],
-        },
-      ],
+      <i>
+        ${esc(item.availability)}
+      </i>
 
-      (data) => {
-        if (item) {
-          Object.assign(
-            item,
-            data
-          );
-        } else {
-          state.services.push(
-            {
-              id: Date.now(),
-              ...data,
-            }
+      <div class="service-actions">
+
+        <button class="service-edit">
+          Edit
+        </button>
+
+        <button class="service-delete">
+          Delete
+        </button>
+
+      </div>
+
+    </article>
+  `).join("");
+
+
+  // EDIT BUTTON
+  $$(".service-edit", root).forEach((button) => {
+    button.onclick = () => {
+      const id = button.closest("article").dataset.id;
+
+      editService(id);
+    };
+  });
+
+
+  // DELETE BUTTON
+  $$(".service-delete", root).forEach((button) => {
+    button.onclick = async () => {
+
+      const id = button.closest("article").dataset.id;
+
+      if (!confirm("Delete this service?")) {
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `${SERVICES_API}/${encodeURIComponent(id)}`,
+          {
+            method: "DELETE"
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "Delete failed");
+        }
+
+        // Reload services from MongoDB
+        await loadServices();
+
+        toast("Service deleted");
+
+      } catch (error) {
+        console.error("Service delete error:", error);
+        toast("Failed to delete service");
+      }
+    };
+  });
+}
+
+
+// ========================================
+// ADD / EDIT SERVICE
+// ========================================
+
+function editService(id) {
+
+  const item = id
+    ? state.services.find(
+        (value) => String(value.id) === String(id)
+      )
+    : null;
+
+
+  modal(
+    item
+      ? "Edit creator service"
+      : "Add creator service",
+
+    [
+      {
+        label: "Service name",
+        name: "title",
+        value: item?.title || ""
+      },
+
+      {
+        label: "Channel",
+        name: "channel",
+        value: item?.channel || ""
+      },
+
+      {
+        label: "Description",
+        name: "description",
+        type: "textarea",
+        value: item?.description || ""
+      },
+
+      {
+        label: "Starting price",
+        name: "price",
+        value: item?.price ?? ""
+      },
+
+      {
+        label: "Delivery time",
+        name: "delivery",
+        value: item?.delivery || ""
+      },
+
+      {
+        label: "Availability",
+        name: "availability",
+        type: "select",
+        value: item?.availability || "Available",
+        options: [
+          "Available",
+          "Limited",
+          "Unavailable"
+        ]
+      }
+    ],
+
+
+    // SAVE TO MONGODB
+    async (data) => {
+
+      try {
+
+        // Convert frontend field names to backend field names
+        const serviceData = {
+          serviceName: data.title,
+          channel: data.channel,
+          description: data.description,
+          startingPrice: Number(data.price),
+          deliveryTime: data.delivery,
+          availability: data.availability
+        };
+
+
+        // ADD NEW SERVICE
+        // OR UPDATE EXISTING SERVICE
+        const response = await fetch(
+          item
+            ? `${SERVICES_API}/${encodeURIComponent(item.id)}`
+            : SERVICES_API,
+          {
+            method: item ? "PUT" : "POST",
+
+            headers: {
+              "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify(serviceData)
+          }
+        );
+
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "Failed to save service"
           );
         }
 
-        save();
 
-        renderServices();
+        // Get latest data from MongoDB
+        await loadServices();
 
         toast(
-          "Service saved"
+          item
+            ? "Service updated successfully"
+            : "Service added successfully"
         );
+
+      } catch (error) {
+
+        console.error("Service save error:", error);
+
+        toast(error.message || "Failed to save service");
       }
-    );
-  }
+
+    }
+  );
+}
+
 
   /* =========================================================
      INQUIRIES
@@ -1919,210 +2171,338 @@
      COLLABORATIONS
   ========================================================= */
 
-  function renderCollaborations() {
-    const root =
-      $(
-        "#panel-collaborations .collab-board"
-      );
+// =====================================
+// COLLABORATION API
+// =====================================
 
-    if (!root) {
-      return;
+const COLLABORATION_API =
+  "http://192.168.31.42:7010/api/collaborations";
+
+
+// =====================================
+// LOAD COLLABORATIONS FROM DATABASE
+// =====================================
+
+async function loadCollaborations() {
+  try {
+    const response = await fetch(
+      COLLABORATION_API
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.message || "Failed to load collaborations"
+      );
     }
 
-    const statuses = [
-      "NEGOTIATION",
-      "IN PRODUCTION",
-      "CLIENT APPROVAL",
-      "PAYMENT",
-      "COMPLETED",
-    ];
+    state.collaborations = result.data.map(
+      (item) => ({
+        ...item,
 
-    root.innerHTML =
-      statuses
-        .map(
-          (status) => {
-            const list =
-              state.collaborations.filter(
-                (item) =>
-                  item.status ===
-                  status
-              );
+        id: String(item._id),
 
-            return `
-              <div>
+        status: item.stage || "NEGOTIATION"
+      })
+    );
 
-                <h3>
-                  ${status}
-                  <b>
-                    ${list.length}
-                  </b>
-                </h3>
+    renderCollaborations();
 
-                ${list
-                  .map(
-                    (
-                      item
-                    ) => `
-                      <article
-                        data-collab-id="${esc(
-                          item.id
-                        )}"
-                      >
+  } catch (error) {
+    console.error(
+      "Collaboration loading error:",
+      error
+    );
 
-                        <span>
-                          ${esc(
-                            item.id
-                          )}
-                        </span>
-
-                        <h4>
-                          ${esc(
-                            item.title
-                          )}
-                        </h4>
-
-                        <p>
-                          ${esc(
-                            item.client
-                          )}
-                          ·
-                          ${esc(
-                            item.details
-                          )}
-                        </p>
-
-                        <small>
-                          ${esc(
-                            item.amount
-                          )}
-                        </small>
-
-                        <button
-                          class="panel-secondary"
-                        >
-                          Manage
-                        </button>
-
-                      </article>
-                    `
-                  )
-                  .join("")}
-
-              </div>
-            `;
-          }
-        )
-        .join("");
-
-    $$(
-      "button",
-      root
-    ).forEach(
-      (button) => {
-        button.onclick =
-          () => {
-            const id =
-              button.closest(
-                "article"
-              ).dataset
-                .collabId;
-
-            const item =
-              state.collaborations.find(
-                (value) =>
-                  String(
-                    value.id
-                  ) === id
-              );
-
-            editCollaboration(
-              item
-            );
-          };
-      }
+    toast(
+      "Unable to load collaborations"
     );
   }
+}
 
-  function editCollaboration(
-    item
-  ) {
-    modal(
-      item
-        ? "Manage collaboration"
-        : "Add collaboration",
 
-      [
-        {
-          label: "Title",
-          name: "title",
-          value:
-            item?.title,
-        },
+// =====================================
+// RENDER COLLABORATIONS
+// =====================================
 
-        {
-          label: "Client",
-          name: "client",
-          value:
-            item?.client,
-        },
+function renderCollaborations() {
 
-        {
-          label: "Details",
-          name: "details",
-          value:
-            item?.details,
-        },
+  const root =
+    $("#panel-collaborations .collab-board");
 
-        {
-          label: "Amount",
-          name: "amount",
-          value:
-            item?.amount,
-        },
+  if (!root) {
+    return;
+  }
 
-        {
-          label: "Stage",
-          name: "status",
-          type: "select",
-          value:
-            item?.status ||
-            "NEGOTIATION",
-          options: [
-            "NEGOTIATION",
-            "IN PRODUCTION",
-            "CLIENT APPROVAL",
-            "PAYMENT",
-            "COMPLETED",
-          ],
-        },
-      ],
+  const statuses = [
+    "NEGOTIATION",
+    "IN PRODUCTION",
+    "CLIENT APPROVAL",
+    "PAYMENT",
+    "COMPLETED",
+  ];
 
-      (data) => {
-        if (item) {
-          Object.assign(
-            item,
-            data
+  root.innerHTML =
+    statuses
+      .map((status) => {
+
+        const list =
+          state.collaborations.filter(
+            (item) =>
+              item.status === status
           );
-        } else {
-          state.collaborations.push(
-            {
-              id:
-                `COL-${Date.now()}`,
-              ...data,
-            }
-          );
+
+        return `
+          <div>
+
+            <h3>
+              ${status}
+              <b>
+                ${list.length}
+              </b>
+            </h3>
+
+            ${list
+              .map(
+                (item) => `
+                  <article
+                    data-collab-id="${esc(item.id)}"
+                  >
+
+                    <span>
+                      ${esc(item.id)}
+                    </span>
+
+                    <h4>
+                      ${esc(item.title)}
+                    </h4>
+
+                    <p>
+                      ${esc(item.client)}
+                      ·
+                      ${esc(item.details)}
+                    </p>
+
+                    <small>
+                      ${esc(item.amount)}
+                    </small>
+
+                    <button
+                      class="panel-secondary"
+                    >
+                      Manage
+                    </button>
+
+                  </article>
+                `
+              )
+              .join("")}
+
+          </div>
+        `;
+      })
+      .join("");
+
+
+  // Manage button functionality
+
+  $$("button", root).forEach(
+    (button) => {
+
+      button.onclick = () => {
+
+        const article =
+          button.closest("article");
+
+        if (!article) {
+          return;
         }
 
-        save();
+        const id =
+          article.dataset.collabId;
 
-        renderCollaborations();
+        const item =
+          state.collaborations.find(
+            (value) =>
+              String(value.id) === id
+          );
+
+        if (item) {
+          editCollaboration(item);
+        }
+
+      };
+
+    }
+  );
+
+}
+
+
+// =====================================
+// ADD / EDIT COLLABORATION
+// =====================================
+
+function editCollaboration(item) {
+
+  modal(
+    item
+      ? "Manage collaboration"
+      : "Add collaboration",
+
+    [
+      {
+        label: "Title",
+        name: "title",
+        value: item?.title,
+      },
+
+      {
+        label: "Client",
+        name: "client",
+        value: item?.client,
+      },
+
+      {
+        label: "Details",
+        name: "details",
+        value: item?.details,
+      },
+
+      {
+        label: "Amount",
+        name: "amount",
+        value: item?.amount,
+      },
+
+      {
+        label: "Stage",
+        name: "status",
+        type: "select",
+        value:
+          item?.status || "NEGOTIATION",
+
+        options: [
+          "NEGOTIATION",
+          "IN PRODUCTION",
+          "CLIENT APPROVAL",
+          "PAYMENT",
+          "COMPLETED",
+        ],
+      },
+    ],
+
+    async (data) => {
+
+      try {
+
+        // Convert frontend status to backend stage
+
+        const collaborationData = {
+          title: data.title,
+          client: data.client,
+          details: data.details,
+          amount: String(data.amount),
+          stage: data.status,
+        };
+
+
+        let response;
+
+
+        // =================================
+        // UPDATE EXISTING COLLABORATION
+        // =================================
+
+        if (item) {
+
+          response = await fetch(
+            `${COLLABORATION_API}/${item.id}`,
+            {
+              method: "PUT",
+
+              headers: {
+                "Content-Type": "application/json",
+              },
+
+              body: JSON.stringify(
+                collaborationData
+              ),
+            }
+          );
+
+        }
+
+
+        // =================================
+        // CREATE NEW COLLABORATION
+        // =================================
+
+        else {
+
+          response = await fetch(
+            COLLABORATION_API,
+            {
+              method: "POST",
+
+              headers: {
+                "Content-Type": "application/json",
+              },
+
+              body: JSON.stringify(
+                collaborationData
+              ),
+            }
+          );
+
+        }
+
+
+        const result =
+          await response.json();
+
+
+        if (!response.ok || !result.success) {
+
+          throw new Error(
+            result.message ||
+            "Failed to save collaboration"
+          );
+
+        }
+
+
+        // Reload latest database records
+
+        await loadCollaborations();
 
         toast(
-          "Collaboration saved"
+          item
+            ? "Collaboration updated successfully"
+            : "Collaboration added successfully"
         );
+
+
+      } catch (error) {
+
+        console.error(
+          "Collaboration save error:",
+          error
+        );
+
+        toast(
+          error.message ||
+          "Unable to save collaboration"
+        );
+
       }
-    );
-  }
+
+    }
+  );
+
+}
+
 
   /* =========================================================
      NETWORK
@@ -2338,6 +2718,7 @@
   /* =========================================================
      EVENTS LOCAL
   ========================================================= */
+  
 
   function renderRegisteredEvents() {
     const root =
@@ -2931,6 +3312,8 @@
       return;
     }
     applyIdentity();
+
+    loadEvents();
 
     renderProfile();
 
